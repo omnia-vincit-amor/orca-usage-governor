@@ -10,6 +10,18 @@ default policy. Use one absolute database path on local storage outside Git,
 with a private existing parent directory. Keep its adjacent `.receipts` database.
 All cooperating launchers must use exactly this same path.
 
+When FIVE_ORCA_DB is set, the watcher also checks for leaked child seats.
+Recovery requires a settled, idle parent with matching activity timestamp and
+a final non-retrying usage-limit error for the exact child and hook turn in
+the current Orca journal epoch. Later child messages require separate end
+hooks. Ambiguous cases retain the reservation. The controller reads the
+Orca journal without modifying it and retires the exact binding in a local
+transaction. This operation never resumes a failed task or changes accounts.
+The private journal schema may change. Programmatic audits can call
+`reap(poolPath, orcaDbPath, snapshot)` from `five-reap.mjs` without releasing
+anything. Only an explicit fourth argument `{apply:true}` enables release.
+
+
 ```sh
 node five-cli.mjs "$DB" status
 node five-cli.mjs "$DB" reserve "$MAIN_ID"
@@ -91,6 +103,16 @@ Run `node five-cli.mjs "$DB" coverage` to check aggregate counts. The Windows
 watcher rescans local codex-accounts directories each pass and before send.
 It pauses on missing or inconsistent hook declarations, shared paths or trust
 records. A stale directory may pause delivery even after an account is removed.
+By default every managed directory must pass. To opt into active-pool
+checks in the same Windows PowerShell session that will run the watcher,
+set `$env:FIVE_ACTIVE_POOL = '1'` and rerun `node five-cli.mjs "$DB" coverage`.
+This requires coverage for at least five accounts (all if fewer), a matching
+local host inventory, a covered selection and a unique covered home for
+each detected Codex app-server. Unknown inventory pauses dispatch.
+Check `ready` before starting the watcher. Stop it and remove the environment
+variable to restore full-pool checks on the next launch. Waiting uses local
+queries only. A denied child launch may still cause a parent model to retry.
+
 Coverage compares default and replicated trust entries. It cannot authenticate
 the hashes, prove runtime approval or guarantee the host emits every event.
 Verify actual admission and account switching before starting watch.

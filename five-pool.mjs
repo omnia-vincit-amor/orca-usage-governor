@@ -41,21 +41,58 @@ export function expectedGroups(db) {
 }
 
 export function coverage(db, source = join(homedir(),'.codex'),
-  root = join(process.env.APPDATA ?? homedir(),'orca','codex-accounts')) {
+  root = join(process.env.APPDATA ?? homedir(),'orca','codex-accounts'), inventory=null) {
   let accounts=0, covered=0, trusted=0
   try {
     const expected = expectedGroups(db)
     const homes = readdirSync(root,{withFileTypes:true}).filter(d=>d.isDirectory() || d.isSymbolicLink())
     accounts = homes.length
-    const hashes = inspect(source,expected)
+    const verified = new Set(); const hashes = inspect(source,expected)
     trusted = hashes.filter(Boolean).length
     for (const d of homes) {
       if (d.isSymbolicLink()) continue
       try {
         const actual = inspect(join(root,d.name,'home'),expected)
-        if (actual.every((v,i)=>v && v===hashes[i])) covered++
+        if (actual.every((v,i)=>v && v===hashes[i])) { covered++; verified.add(d.name) }
       } catch { /* incomplete, stale or changing home */ }
     }
+    if (inventory) return {accounts,covered,trusted,mode:"active",ready:trusted===hashes.length && covered>=Math.min(accounts,5) && runtimeCovered(root,homes,verified,inventory())}
     return {accounts,covered,trusted,ready:accounts>0 && covered===accounts && trusted===hashes.length}
   } catch { return {accounts,covered,trusted,ready:false} }
 }
+
+import {spawnSync} from 'node:child_process'
+import {isAbsolute} from 'node:path'
+
+// Local inventory only. Do not log the CLI response, command lines or identities.
+function localInventory() {
+  const cli = process.env.ORCA_CLI_COMMAND
+  if (process.platform !== 'win32' || !cli || !isAbsolute(cli)) throw Error('Unsupported host')
+  function read(bin, args) {
+    const p = spawnSync(bin,args,{encoding:'utf8',windowsHide:true,timeout:5000})
+    if (p.status !== 0) throw Error('Inventory unavailable')
+    return JSON.parse(p.stdout)
+  }
+  const reply = read(cli,['account','list','--agent','codex','--json'])
+  if (!reply.ok) throw Error('No local pool')
+  const ps = join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+  const lines = read(ps,['-NoProfile','-NonInteractive','-Command',
+    `$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $rows=@(Get-CimInstance Win32_Process -Filter "Name='codex.exe'" | ForEach-Object { if (!$_.CommandLine) {throw 'Unknown runtime'}; if ($_.CommandLine -match '\\bapp-server\\b') {$_.CommandLine} }); ConvertTo-Json -Compress -InputObject $rows`])
+  return {pool:reply.result, lines}
+}
+
+export function runtimeCovered(root, homes, verified, {pool,lines}) {
+  const ids = new Set(pool.accounts.map(a=>a.id))
+  if (!Array.isArray(lines) || !lines.length || !ids.size ||
+      ids.size !== homes.length || ids.size !== pool.accounts.length ||
+      homes.some(d=>d.isSymbolicLink() || !ids.has(d.name)) ||
+      pool.accounts.some(a=>a.managedHomeRuntime !== 'host') ||
+      !verified.has(pool.activeAccountId) ||
+      pool.activeAccountIdsByRuntime?.host !== pool.activeAccountId) return false
+  return lines.every(line=>{
+    const text=line.replaceAll('\\\\','\\').toLowerCase()
+    const hits = [...ids].filter(id=>text.includes(join(root,id,'home').toLowerCase()+'\\'))
+    return hits.length===1 && verified.has(hits[0])
+  })
+}
+export function dispatchCoverage(db) { return coverage(db,undefined,undefined,process.env.FIVE_ACTIVE_POOL==="1" ? localInventory : null) }

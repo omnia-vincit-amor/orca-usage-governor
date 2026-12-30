@@ -1,4 +1,4 @@
-import { coverage, expectedGroups } from './five-pool.mjs'
+import { dispatchCoverage, expectedGroups } from './five-pool.mjs'
 import { discover } from './five-discover.mjs'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
@@ -141,11 +141,11 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   } else {
   if (!file || file === ':memory:' || !op) throw Error('Expected shared database path and operation')
   if (op === 'coverage' || op === 'hook-config') {
-    const result = op === 'coverage' ? coverage(file) : {hooks:expectedGroups(file)}
+    const result = op === 'coverage' ? dispatchCoverage(file) : {hooks:expectedGroups(file)}
     console.log(JSON.stringify(result,null,2))
     process.exitCode = result.ready === false ? 2 : 0
   } else {
-  const ready = () => coverage(file).ready
+  const ready = () => dispatchCoverage(file).ready
   const pool = new Pool(file)
   const db = receipts(file + '.receipts')
   try {
@@ -157,6 +157,10 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
           continue
         }
         try {
+          if (process.env.FIVE_ORCA_DB) {
+            const {reap} = await import('./five-reap.mjs')
+            reap(file, process.env.FIVE_ORCA_DB, snapshot(orca), {apply:true})
+          }
           const sent = command(pool, db, ['tick'], orca, scan, ready)
           if (ready()) pool.pulse()
           if (sent.length) console.log(JSON.stringify({ sent }))

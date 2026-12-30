@@ -56,3 +56,26 @@ test('coverage change after claim prevents delivery',t=>{
     return {truncated:false,agents:[{orcaSessionId:'a',state:'done',kind:'chat',updatedAt:1}]}
   },null,()=>++checks===1),/coverage changed/)
 })
+
+import {runtimeCovered} from './five-pool.mjs'
+test('local readiness follows selected and running accounts across switches',()=>{
+  const root=join('managed','pool')
+  const ids=['one','two','three','four','five','unused']
+  const homes=ids.map(name=>({name,isSymbolicLink:()=>false}))
+  const verified=new Set(ids.slice(0,5))
+  const pool={activeAccountId:'one',activeAccountIdsByRuntime:{host:'one'},
+    accounts:ids.map(id=>({id,managedHomeRuntime:'host'}))}
+  const line=id=>join(root,id,'home')+String.fromCharCode(92)+'config'
+  const check=(...lines)=>runtimeCovered(root,homes,verified,{pool,lines})
+  assert.equal(check(line('one'),line('two')),true)
+  assert.equal(check(line('unused')),false)
+  assert.equal(check('unknown'),false)
+  assert.equal(check(),false)
+  assert.equal(check(line('one')+line('unused')),false)
+  pool.activeAccountId=pool.activeAccountIdsByRuntime.host='unused'
+  assert.equal(check(line('one')),false)
+  verified.add('unused')
+  assert.equal(check(line('unused')),true)
+  pool.accounts.pop()
+  assert.equal(check(line('unused')),false)
+})
