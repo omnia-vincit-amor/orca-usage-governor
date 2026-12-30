@@ -2,7 +2,11 @@
 
 Usage Governor is an Orca v2 plugin, CLI and MCP server for routing work across Claude, Codex, Antigravity and Cursor subscriptions. The panel shows remaining quota and active sessions. The launcher uses those readings to choose a model and host, reserve a slot, and defer requests that would exceed policy. It also detects duplicate starts, recursive dispatches and overlapping scheduled jobs.
 
-## Five-session controller (fork, opt-in)
+## Seven-session controller (fork, opt-in)
+
+The controller keeps the existing `five-*` filenames and database for hook compatibility.
+Parents waiting in `wait_agent` retain their seat because wake-up has no
+blocking admission hook. Restart an existing watcher after updating the limit.
 
 Run from this checkout with Node 24.13+ and the local Orca CLI on PATH or in
 `ORCA_CLI_COMMAND`. This standalone companion does not change the plugin's
@@ -84,7 +88,7 @@ checks and incomplete account coverage preclude a global guarantee.
   automatic release. An ended turn is not proof of task success. Unknown or
   missing receipts hold seats for manual reconciliation using status and
   Orca. Check status before restarting after errors. No blind resend.
-- This is a five-seat limit for cooperating callers. Visible external activity
+- This is a seven-seat limit for cooperating callers. Visible external activity
   consumes capacity, including blocked or waiting agents. Native chat launches,
   provider-side children, external changes between observation and send,
   sleeping terminals and other hosts cannot be fenced by this CLI. It does

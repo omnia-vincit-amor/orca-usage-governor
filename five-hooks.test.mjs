@@ -39,7 +39,7 @@ test('handoff, spawn, replay, late stop, followup and interrupt',t=>{
 test('concurrent hooks take only the last seat',async t=>{
   const {pool,path,send} = setup(t)
   send('UserPromptSubmit')
-  for (let n=0;n<3;n++) pool.reserve('other'+n)
+  for (let n=0;n<5;n++) pool.reserve('other'+n)
   const results = await Promise.all([1,2,3,4].map(n=>new Promise((resolve,reject)=>{
     const w = new Worker(`
       const {workerData:d,parentPort:p}=require('node:worker_threads')
@@ -50,7 +50,7 @@ test('concurrent hooks take only the last seat',async t=>{
     w.once('message',resolve); w.once('error',reject)
   })))
   assert.equal(results.filter(Boolean).length,1)
-  assert.equal(pool.status().active.length,5)
+  assert.equal(pool.status().active.length,7)
   assert.throws(()=>send('SubagentStart'))
   assert.equal(config(path).hooks.Interrupt[0].hooks[0].timeout,3)
 })

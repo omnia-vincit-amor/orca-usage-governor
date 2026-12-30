@@ -11,11 +11,13 @@ function database(t) {
   return dir + '/pool.db'
 }
 
-test('parent, nested children and external sessions share five slots', () => {
+test('parent, nested children and external sessions share seven slots', () => {
   const pool = new Pool(':memory:')
   assert.ok(pool.reserve('a'))
   assert.ok(pool.reserve('b', 'a'))
   assert.ok(pool.reserve('c', 'b'))
+  assert.ok(pool.reserve('d1'))
+  assert.ok(pool.reserve('d2'))
   assert.ok(!pool.reserve('c'))
   assert.ok(!pool.reserve('d', 'b', ['a', 'x', 'y']))
   pool.enqueue('f', '1')
@@ -45,7 +47,7 @@ test('interruption replay after restart cannot free a new lease', t => {
   pool.close()
 })
 
-test('independent SQLite connections race for five slots', async t => {
+test('independent SQLite connections race for seven slots', async t => {
   const db = database(t)
   const source = `
     import { workerData } from 'node:worker_threads'
@@ -62,6 +64,6 @@ test('independent SQLite connections race for five slots', async t => {
     worker.once('exit', code => code ? reject(new Error(String(code))) : resolve())
   })))
   const pool = new Pool(db)
-  assert.equal(pool.status().active.length, 5)
+  assert.equal(pool.status().active.length, 7)
   pool.close()
 })

@@ -1,3 +1,4 @@
+import { SESSION_LIMIT } from './five-limit.mjs'
 const TTL = 24 * 60 * 60 * 1000
 export function schema(db) {
   db.exec(`
@@ -49,7 +50,7 @@ export function observe(db,{busy,eligible}) {
 
 export function claimText(db,snapshot,ids,take) {
   observe(db,snapshot)
-  if (ids.size >= 5) return null
+  if (ids.size >= SESSION_LIMIT) return null
   const row = db.prepare("SELECT seq,chat,stamp,body AS text FROM prompt_queue WHERE state='waiting' AND stamp IS NOT NULL ORDER BY seq LIMIT 1").get()
   if (!row || ids.has(row.chat) || row.stamp !== snapshot.eligible.get(row.chat)) return null
   take(row.chat)

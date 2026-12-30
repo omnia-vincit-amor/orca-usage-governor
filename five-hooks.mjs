@@ -1,3 +1,4 @@
+import { SESSION_LIMIT } from './five-limit.mjs'
 import { alive, pending, queueText } from './five-queue.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { spawnSync } from 'node:child_process'
@@ -38,7 +39,7 @@ export function hook(path, root, e, inventory, onQueued = () => {}) {
     const add = (s,p) => {
       if (has(s)) return true
       const all = new Set([...working,...db.prepare('SELECT id FROM seats').all().map(r=>r.id),s])
-      if (all.size > 5) return false
+      if (all.size > SESSION_LIMIT) return false
       run('INSERT INTO seats VALUES (?,?)',s,p)
       run('DELETE FROM backlog WHERE id=?',s)
       return true
@@ -129,12 +130,12 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
       let seq
       if (!hook(path,process.env.ORCA_AGENT_SESSION_ID,event,inventory,n=>{seq=n})) {
         if (!seq) throw Error('Admission denied')
-        console.error('Five-session queue #' + seq + ': text saved locally for automatic delivery when available. Do not resubmit. Cancel with five-cli.mjs <db> cancel ' + seq)
+        console.error('Seven-session queue #' + seq + ': text saved locally for automatic delivery when available. Do not resubmit. Cancel with five-cli.mjs <db> cancel ' + seq)
         process.exitCode = 2
       } else console.log('{}')
     }
   } catch {
-    console.error('Five-session controller: capacity or identity unavailable. Inspect status before retrying.')
+    console.error('Seven-session controller: capacity or identity unavailable. Inspect status before retrying.')
     process.exitCode = 2
   }
 }

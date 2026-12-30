@@ -1,3 +1,4 @@
+import { SESSION_LIMIT } from './five-limit.mjs'
 import { dispatchCoverage, expectedGroups } from './five-pool.mjs'
 import { discover } from './five-discover.mjs'
 import { spawnSync } from 'node:child_process'
@@ -88,7 +89,7 @@ export function command(pool, db, [op, raw, value], call = orca, scan = null, re
       }
     }
     const sent = []
-    for (let n = 0; n < 5; n++) {
+    for (let n = 0; n < SESSION_LIMIT; n++) {
       if (!ready()) break
       const current = snapshot(call)
       const prompt = pool.claimPrompt(current)

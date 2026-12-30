@@ -1,3 +1,4 @@
+import { SESSION_LIMIT } from './five-limit.mjs'
 import { schema, alive, pending, observe, claimText } from './five-queue.mjs'
 import { DatabaseSync } from 'node:sqlite'
 
@@ -51,7 +52,7 @@ export class Pool {
     if (parent !== null && key(parent) === id) throw new Error('Self-parent')
     return this.#atomic(() => {
       const ids = this.#occupied(workingIds)
-      if (ids.size >= 5 || ids.has(id) || (parent !== null && !ids.has(parent))) return false
+      if (ids.size >= SESSION_LIMIT || ids.has(id) || (parent !== null && !ids.has(parent))) return false
       this.#take(id, parent)
       return true
     })
@@ -82,7 +83,7 @@ export class Pool {
       if (alive(this.#db) && pending(this.#db)) return null
       const remove = this.#db.prepare('DELETE FROM backlog WHERE id=?')
       for (const id of ids) remove.run(id)
-      if (ids.size >= 5) return null
+      if (ids.size >= SESSION_LIMIT) return null
       const next = this.#db.prepare(`
         SELECT b.id, (SELECT event FROM interruptions i WHERE i.id=b.id ORDER BY rowid DESC LIMIT 1) AS event
         FROM backlog b ORDER BY b.seq

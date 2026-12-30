@@ -7,8 +7,8 @@ test('exact chat, unchanged interruption, shared seats and receipt completion', 
   const pool = new Pool(':memory:')
   const db = receipts(':memory:')
   t.after(() => { pool.close(); db.close() })
-  const agents = Array.from('abcdefgh', (orcaSessionId, i) =>
-    ({ orcaSessionId, kind: 'chat', state: i < 4 ? 'working' : 'done', updatedAt: 121 }))
+  const agents = Array.from('abcdxyefgh', (orcaSessionId, i) =>
+    ({ orcaSessionId, kind: 'chat', state: i < 6 ? 'working' : 'done', updatedAt: 121 }))
   const sent = []
   let status = 'unproven'
   const run = (...args) => command(pool, db, args, (op, target) => {
@@ -23,7 +23,7 @@ test('exact chat, unchanged interruption, shared seats and receipt completion', 
   assert.equal(run('reserve', 'child', 'a'), true)
   assert.equal(run('reserve', 'grandchild', 'child'), false)
   for (const id of 'efg') run('interruption', id, '121')
-  agents[4].updatedAt++
+  agents[6].updatedAt++
   assert.deepEqual(run('tick'), [])
   run('release', 'child')
   assert.deepEqual(run('tick'), ['f'])
@@ -43,14 +43,14 @@ import { hook } from './five-hooks.mjs'
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
-for (const mode of ['accept','cancel','lost']) test('queued sixth task '+mode, t => {
+for (const mode of ['accept','cancel','lost']) test('queued eighth task '+mode, t => {
   mkdirSync('.scratch',{recursive:true})
   const dir = mkdtempSync('.scratch/transport-')
   const path = join(dir,'pool.db')
   const pool = new Pool(path)
   const db = receipts(':memory:')
   t.after(() => { pool.close(); db.close(); rmSync(dir,{recursive:true}) })
-  const agents = ['six','resume'].map(orcaSessionId=>({orcaSessionId,kind:'chat',state:'done',updatedAt:10}))
+  const agents = ['eight','resume'].map(orcaSessionId=>({orcaSessionId,kind:'chat',state:'done',updatedAt:10}))
   const sent = []
   const run = (...args)=>command(pool,db,args,(op,target,text)=>{
     if (op === 'list') return {agents,truncated:false}
@@ -60,11 +60,11 @@ for (const mode of ['accept','cancel','lost']) test('queued sixth task '+mode, t
     if (mode === 'lost') throw Error('lost reply')
     return {status:'accepted',receipt:{orcaSessionId:target,requestId:'req'}}
   })
-  for (const id of 'abcde') pool.reserve(id)
+  for (const id of 'abcdefg') pool.reserve(id)
   pool.pulse()
   let seq
   const prompt = '--now\nexact text'
-  assert.equal(hook(path,'six',{hook_event_name:'UserPromptSubmit',turn_id:'t6',prompt},()=>[],n=>{seq=n}),false)
+  assert.equal(hook(path,'eight',{hook_event_name:'UserPromptSubmit',turn_id:'t8',prompt},()=>[],n=>{seq=n}),false)
   assert.ok(seq)
   assert.ok(!JSON.stringify(run('status')).includes('exact text'))
   if (mode === 'accept') run('interruption','resume','10')
@@ -74,5 +74,5 @@ for (const mode of ['accept','cancel','lost']) test('queued sixth task '+mode, t
   if (mode === 'lost') assert.throws(()=>run('tick'), /unconfirmed/)
   else run('tick')
   run('tick')
-  assert.deepEqual(sent,mode==='cancel'?[]:[['orca_session_id:six',prompt]])
+  assert.deepEqual(sent,mode==='cancel'?[]:[['orca_session_id:eight',prompt]])
 })
