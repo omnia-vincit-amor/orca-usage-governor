@@ -45,16 +45,26 @@ node five-cli.mjs "$DB" watch
 ### Codex native admission (opt-in)
 
 Generate a [Codex hook configuration](https://learn.chatgpt.com/docs/hooks)
-with `node five-hooks.mjs "$DB" config`. Review and merge the six event lists
-into the trusted project's `.codex/hooks.json` or the Orca-specific Codex
-home's `hooks.json`. Preserve existing hooks. Review trust in Codex, restart the
-provider and verify the hooks are enabled for each target. Use a stable checkout.
+with `node five-cli.mjs "$DB" hook-config`. On Windows, review and merge the
+six event lists into the default Codex home's hooks.json. Preserve unrelated
+hooks. In that home review each command in Codex /hooks before trusting it.
+Let Orca refresh managed homes on provider launch. Do not edit managed account
+directories, login files or trust records by hand.
+
+Run `node five-cli.mjs "$DB" coverage` to check aggregate counts. The Windows
+watcher rescans local codex-accounts directories each pass and before send.
+It pauses on missing or inconsistent hook declarations, shared paths or trust
+records. A stale directory may pause delivery even after an account is removed.
+Coverage compares default and replicated trust entries. It cannot authenticate
+the hashes, prove runtime approval or guarantee the host emits every event.
+Verify actual admission and account switching before starting watch.
+Changes after the final check can still race delivery.
+
 The Windows generator uses PowerShell UTF-16LE EncodedCommand to quote local
 paths and preserve exit code 2. Decode its final token for inspection with
 `[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($token))`.
 Hook inputs come from stdin. The adapter requires ORCA_AGENT_SESSION_ID
-and a complete local CLI inventory for admission. Avoid installing in a shared
-Codex home used outside Orca. Missing identity blocks supported prompt starts.
+and a complete local CLI inventory for admission. The Windows hook-config wrapper skips non-Orca calls without an Orca session ID.
 
 UserPromptSubmit reuses the Orca chat seat, including a watcher reservation.
 PreToolUse reserves a pending child before spawn_agent. SubagentStart consumes

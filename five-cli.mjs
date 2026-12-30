@@ -1,3 +1,4 @@
+import { coverage, expectedGroups } from './five-pool.mjs'
 import { discover } from './five-discover.mjs'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
@@ -47,7 +48,7 @@ export function receipts(path) {
 
 // Serialize commands across watcher instances, including send and receipt persistence.
 // Pool uses its own transactions. A crash after claim leaves the seat held.
-export function command(pool, db, [op, raw, value], call = orca, scan = null) {
+export function command(pool, db, [op, raw, value], call = orca, scan = null, ready = () => true) {
   db.exec('BEGIN IMMEDIATE')
   try {
     const id = bare(raw)
@@ -78,12 +79,14 @@ export function command(pool, db, [op, raw, value], call = orca, scan = null) {
     }
     const sent = []
     for (let n = 0; n < 5; n++) {
+      if (!ready()) break
       const current = snapshot(call)
       const valid = scan?.(current.eligible)
       const chat = pool.claim(current.busy, (key, event) =>
         current.eligible.has(key) && (event === key + '/' + current.eligible.get(key)
           || (valid?.has(key) && event === 'auto/' + key + '/' + valid.get(key))))
       if (!chat) break
+      if (!ready()) throw Error('Hook coverage changed; seat held for review')
       const r = call('send', 'orca_session_id:' + chat,
         'Resume the interrupted task within its original authorization. Check existing work first. Stop if blocked or cancelled.')
       if (!r.requestId || r.accepted === false) throw Error('Unconfirmed send; seat held for review')
@@ -107,17 +110,28 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     process.exitCode = 0
   } else {
   if (!file || file === ':memory:' || !op) throw Error('Expected shared database path and operation')
+  if (op === 'coverage' || op === 'hook-config') {
+    const result = op === 'coverage' ? coverage(file) : {hooks:expectedGroups(file)}
+    console.log(JSON.stringify(result,null,2))
+    process.exitCode = result.ready === false ? 2 : 0
+  } else {
+  const ready = () => coverage(file).ready
   const pool = new Pool(file)
   const db = receipts(file + '.receipts')
   try {
     if (op === 'watch') {
       for (;;) {
-        const sent = command(pool, db, ['tick'], orca, scan)
+        if (!ready()) {
+          await sleep(5000)
+          continue
+        }
+        const sent = command(pool, db, ['tick'], orca, scan, ready)
         if (sent.length) console.log(JSON.stringify({ sent }))
         await sleep(5000)
       }
     } else {
-      const result = command(pool, db, [op, ...args], orca, scan)
+      if (op === 'tick' && !ready()) throw Error('Incomplete hook coverage')
+      const result = command(pool, db, [op, ...args], orca, scan, ready)
       console.log(JSON.stringify(result))
       if (result === false) process.exitCode = 2
     }
@@ -126,4 +140,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     pool.close()
   }
 }
+}
+
 }
