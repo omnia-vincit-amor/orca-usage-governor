@@ -1,3 +1,4 @@
+import { alive, pending, queueText } from './five-queue.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { spawnSync } from 'node:child_process'
 import { isAbsolute } from 'node:path'
@@ -13,7 +14,7 @@ function id(x) {
   return encodeURIComponent(x)
 }
 
-export function hook(path, root, e, inventory) {
+export function hook(path, root, e, inventory, onQueued = () => {}) {
   const kind = e.hook_event_name
   if (!events.includes(kind)) throw Error('Unknown event')
   if (kind === 'PreToolUse' && !tools.test(e.tool_name)) return true
@@ -42,6 +43,7 @@ export function hook(path, root, e, inventory) {
       run('DELETE FROM backlog WHERE id=?',s)
       return true
     }
+    let queued = null
     const decide = () => {
       if (end) {
         run('INSERT OR IGNORE INTO hook_ended VALUES (?,?)',agent,turn)
@@ -50,6 +52,15 @@ export function hook(path, root, e, inventory) {
         return true
       }
       if (get('SELECT 1 FROM hook_ended WHERE seat=? AND turn=?',agent,turn)) return false
+      if (kind === 'UserPromptSubmit' && agent === root) {
+        if (get('SELECT 1 FROM prompt_queue WHERE chat=? AND turn=?',root,turn)) return false
+        const prior = get("SELECT body FROM prompt_queue WHERE chat=? AND state='waiting'",root)
+        if (prior) return false
+        if (!has(root) && ((alive(db) && pending(db)) || !add(root,null))) {
+          queued = queueText(db,root,turn,e)
+          return false
+        }
+      }
       if (kind === 'PreToolUse') {
         if (!has(agent)) return false
         const token = 'pending:' + id(root) + ':' + id(e.tool_use_id)
@@ -74,7 +85,8 @@ export function hook(path, root, e, inventory) {
       return true
     }
     const ok = decide()
-    db.exec(ok ? 'COMMIT' : 'ROLLBACK')
+    db.exec(ok || queued ? 'COMMIT' : 'ROLLBACK')
+    if (queued) onQueued(queued)
     return ok
   } finally { db.close() }
 }
@@ -114,8 +126,12 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     if (mode === 'config') console.log(JSON.stringify(config(path),null,2))
     else {
       const event = JSON.parse(readFileSync(0,'utf8'))
-      if (!hook(path,process.env.ORCA_AGENT_SESSION_ID,event,inventory)) throw Error('Admission denied')
-      console.log('{}')
+      let seq
+      if (!hook(path,process.env.ORCA_AGENT_SESSION_ID,event,inventory,n=>{seq=n})) {
+        if (!seq) throw Error('Admission denied')
+        console.error('Five-session queue #' + seq + ': text saved locally for automatic delivery when available. Do not resubmit. Cancel with five-cli.mjs <db> cancel ' + seq)
+        process.exitCode = 2
+      } else console.log('{}')
     }
   } catch {
     console.error('Five-session controller: capacity or identity unavailable. Inspect status before retrying.')

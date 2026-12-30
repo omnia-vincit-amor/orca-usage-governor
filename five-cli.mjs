@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { DatabaseSync } from 'node:sqlite'
+import { entry, transmit } from './five-transport.mjs'
 import { Pool } from './five.mjs'
 
 function orca(...args) {
@@ -39,6 +40,13 @@ export function snapshot(call) {
   return { busy, eligible }
 }
 
+function confirmed(reply, chat) {
+  const r = reply?.status === 'accepted' ? reply.receipt : null
+  if (bare(r?.orcaSessionId) !== chat || typeof r?.requestId !== 'string' || !r.requestId)
+    throw Error('Unconfirmed send; seat held for review')
+  return r.requestId
+}
+
 export function receipts(path) {
   const db = new DatabaseSync(path)
   db.exec('PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS five_receipts (chat TEXT PRIMARY KEY, request TEXT NOT NULL UNIQUE)')
@@ -52,7 +60,8 @@ export function command(pool, db, [op, raw, value], call = orca, scan = null, re
   db.exec('BEGIN IMMEDIATE')
   try {
     const id = bare(raw)
-    if (op === 'status') return { ...pool.status(), receipts: db.prepare('SELECT * FROM five_receipts').all() }
+    if (op === 'cancel' && /^[1-9][0-9]*$/.test(raw) && Number.isSafeInteger(Number(raw))) return pool.cancelPrompt(Number(raw))
+    if (op === 'status') return { prompts: pool.promptStatus(), ...pool.status(), receipts: db.prepare('SELECT * FROM five_receipts').all() }
     if (op === 'release' && id) {
       db.prepare('DELETE FROM five_receipts WHERE chat=?').run(id)
       return pool.release(id)
@@ -71,6 +80,7 @@ export function command(pool, db, [op, raw, value], call = orca, scan = null, re
       db.prepare('DELETE FROM five_receipts WHERE chat=?').run(chat)
       pool.release(chat)
     }
+    pool.observePrompts({busy, eligible})
     if (scan) {
       const held = new Set(pool.status().active.map(row => row.id))
       for (const [key, at] of scan(eligible)) {
@@ -81,6 +91,26 @@ export function command(pool, db, [op, raw, value], call = orca, scan = null, re
     for (let n = 0; n < 5; n++) {
       if (!ready()) break
       const current = snapshot(call)
+      const prompt = pool.claimPrompt(current)
+      if (prompt) {
+        let accepted = false
+        try {
+          const check = snapshot(call)
+          if (check.eligible.get(prompt.chat) !== prompt.stamp || !ready()) throw Error()
+          const target = 'orca_session_id:' + prompt.chat
+          const response = call === orca ? transmit(target, prompt.text) : call('send', target, prompt.text)
+          const req = confirmed(response, prompt.chat)
+          db.prepare('INSERT INTO five_receipts VALUES (?, ?)').run(prompt.chat, req)
+          sent.push(prompt.chat)
+          accepted = true
+        } catch {
+          throw Error('Queued prompt delivery unconfirmed; seat held for review')
+        } finally {
+          pool.finishPrompt(prompt.seq, accepted)
+        }
+        continue
+      }
+      if (pool.promptStatus().some(p => p.state === 'waiting')) break
       const valid = scan?.(current.eligible)
       const chat = pool.claim(current.busy, (key, event) =>
         current.eligible.has(key) && (event === key + '/' + current.eligible.get(key)
@@ -89,8 +119,8 @@ export function command(pool, db, [op, raw, value], call = orca, scan = null, re
       if (!ready()) throw Error('Hook coverage changed; seat held for review')
       const r = call('send', 'orca_session_id:' + chat,
         'Resume the interrupted task within its original authorization. Check existing work first. Stop if blocked or cancelled.')
-      if (!r.requestId || r.accepted === false) throw Error('Unconfirmed send; seat held for review')
-      db.prepare('INSERT INTO five_receipts VALUES (?, ?)').run(chat, r.requestId)
+
+      db.prepare('INSERT INTO five_receipts VALUES (?, ?)').run(chat, confirmed(r, chat))
       sent.push(chat)
     }
     return sent
@@ -120,13 +150,19 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const db = receipts(file + '.receipts')
   try {
     if (op === 'watch') {
+      entry()
       for (;;) {
         if (!ready()) {
           await sleep(5000)
           continue
         }
-        const sent = command(pool, db, ['tick'], orca, scan, ready)
-        if (sent.length) console.log(JSON.stringify({ sent }))
+        try {
+          const sent = command(pool, db, ['tick'], orca, scan, ready)
+          if (ready()) pool.pulse()
+          if (sent.length) console.log(JSON.stringify({ sent }))
+        } catch {
+          console.error('Tick failed. Check coverage, pending receipts and unknown deliveries.')
+        }
         await sleep(5000)
       }
     } else {

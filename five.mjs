@@ -1,3 +1,4 @@
+import { schema, alive, pending, observe, claimText } from './five-queue.mjs'
 import { DatabaseSync } from 'node:sqlite'
 
 function key(value) {
@@ -13,6 +14,7 @@ export class Pool {
   #db
   constructor(path) {
     this.#db = new DatabaseSync(path, { timeout: 10000 })
+    schema(this.#db)
     this.#db.exec(`
       CREATE TABLE IF NOT EXISTS seats(id TEXT PRIMARY KEY, parent TEXT);
       CREATE TABLE IF NOT EXISTS backlog(seq INTEGER PRIMARY KEY, id TEXT UNIQUE);
@@ -77,6 +79,7 @@ export class Pool {
   claim(workingIds, eligible = () => true) {
     return this.#atomic(() => {
       const ids = this.#occupied(workingIds)
+      if (alive(this.#db) && pending(this.#db)) return null
       const remove = this.#db.prepare('DELETE FROM backlog WHERE id=?')
       for (const id of ids) remove.run(id)
       if (ids.size >= 5) return null
@@ -95,6 +98,31 @@ export class Pool {
       active: this.#db.prepare('SELECT id, parent FROM seats ORDER BY rowid').all().map(row => ({ ...row })),
       queued: this.#db.prepare('SELECT id FROM backlog ORDER BY seq').all().map(row => row.id),
     }))
+  }
+
+  pulse() {
+    this.#db.prepare('INSERT OR REPLACE INTO prompt_watch VALUES (1,?)').run(Date.now())
+  }
+
+  promptStatus() {
+    return this.#db.prepare('SELECT seq,chat,state,created FROM prompt_queue ORDER BY seq').all().map(r=>({...r}))
+  }
+
+  cancelPrompt(seq) {
+    return !!this.#db.prepare("UPDATE prompt_queue SET state='cancelled',body=NULL WHERE seq=? AND state='waiting'").run(seq).changes
+  }
+
+  observePrompts(snapshot) {
+    this.#atomic(()=>observe(this.#db,snapshot))
+  }
+
+  claimPrompt(snapshot) {
+    return this.#atomic(()=>claimText(this.#db,snapshot,this.#occupied(snapshot.busy),chat=>this.#take(chat,null)))
+  }
+
+  finishPrompt(seq,accepted) {
+    return !!this.#db.prepare("UPDATE prompt_queue SET state=? WHERE seq=? AND state='sending'")
+      .run(accepted === true ? 'accepted' : 'unknown',seq).changes
   }
 
   close() { this.#db.close() }

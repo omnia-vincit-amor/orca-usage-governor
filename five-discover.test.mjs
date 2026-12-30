@@ -29,7 +29,7 @@ test('only explicit matching interruption can refill; cancellation before claim 
     if (op === 'list') return { agents, truncated: false }
     assert.equal(op, 'send')
     assert.equal(target, 'orca_session_id:interruption')
-    return { requestId: 'req' }
+    return { status: 'accepted', receipt: { requestId: 'req', orcaSessionId: 'interruption' } }
   }
   let count = 0
   const tick = () => command(pool, ledger, ['tick'], call, eligible => {

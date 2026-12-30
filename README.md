@@ -19,6 +19,42 @@ node five-cli.mjs "$DB" interruption "$CHAT_ID" "$UPDATED_AT"
 node five-cli.mjs "$DB" watch
 ```
 
+### Waiting for a free seat
+
+Use a private, access-restricted directory for the shared database. Start
+`watch` with an absolute `ORCA_CLI_COMMAND` pointing at the packaged desktop
+launcher. The watcher renews its heartbeat after successful, coverage-checked
+passes. Only a heartbeat less than 30 seconds old enables new queue entries.
+A watcher can stop after a heartbeat, leaving entries pending until restarted.
+
+For an ordinary **text-only** Orca chat submit at capacity, a trusted
+`UserPromptSubmit` hook commits the original text locally and blocks the
+immediate turn with a queue number. Only a numbered message confirms storage.
+Do not submit the text again. At most one request waits per chat. The watcher
+reserves a seat and sends the text to that same local chat on a subsequent
+pass, oldest eligible request first, ahead of interruption recovery.
+The inventory must show an idle chat. A changed or missing idle revision
+after the first idle observation invalidates the entry. The first observation
+and the final send are separate from the host submission, so changes in those
+gaps cannot be ruled out. Keep the chat open and unchanged while waiting.
+
+```sh
+node five-cli.mjs "$DB" status
+node five-cli.mjs "$DB" cancel 6  # use the actual queue number
+```
+
+Cancel only while `waiting`. Stopping the watcher does not cancel a request.
+Entries expire after 24 hours on the next scan. Text is stored unencrypted in
+SQLite while waiting. The live row drops the text on cancellation, expiry or
+claim. Database pages and backups may retain it. Avoid secrets, attachments,
+slash commands and prompts above 64 KiB. The hook cannot detect attachments
+omitted by its provider. Child tool calls still require a seat and cannot be
+reconstructed from chat text. The queue does not recreate original UI metadata.
+An accepted receipt confirms handoff only. A crash or uncertain send leaves
+`sending` or `unknown` and no automatic retry. Check the original chat before
+releasing a held seat or submitting a replacement. Missing hooks, failed trust
+checks and incomplete account coverage preclude a global guarantee.
+
 - Before starting each new turn or child, require reserve to exit **0** and
   return **true**. Use distinct stable session IDs, matching Orca's UUIDs when
   visible. A child needs a live parent. Release after confirmed exit or confirmed

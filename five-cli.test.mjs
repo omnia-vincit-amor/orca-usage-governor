@@ -16,7 +16,7 @@ test('exact chat, unchanged interruption, shared seats and receipt completion', 
     if (op === 'wait') return { status, requestId: target }
     assert.equal(op, 'send')
     sent.push(target)
-    return { requestId: 'receipt' + sent.length }
+    return { status:'accepted', receipt:{ orcaSessionId: target, requestId:'receipt'+sent.length } }
   })
   assert.throws(() => run('interruption', 'a', '121'))
   assert.throws(() => run('interruption', 'e', '120'))
@@ -37,4 +37,42 @@ test('exact chat, unchanged interruption, shared seats and receipt completion', 
 test('incomplete inventory blocks launches', () => {
   for (const reply of [{truncated: true, agents: []}, {truncated: false, agents: [{}]}])
     assert.throws(() => snapshot(() => reply))
+})
+
+import { hook } from './five-hooks.mjs'
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+
+for (const mode of ['accept','cancel','lost']) test('queued sixth task '+mode, t => {
+  mkdirSync('.scratch',{recursive:true})
+  const dir = mkdtempSync('.scratch/transport-')
+  const path = join(dir,'pool.db')
+  const pool = new Pool(path)
+  const db = receipts(':memory:')
+  t.after(() => { pool.close(); db.close(); rmSync(dir,{recursive:true}) })
+  const agents = ['six','resume'].map(orcaSessionId=>({orcaSessionId,kind:'chat',state:'done',updatedAt:10}))
+  const sent = []
+  const run = (...args)=>command(pool,db,args,(op,target,text)=>{
+    if (op === 'list') return {agents,truncated:false}
+    if (op === 'wait') return {status:'timed_out'}
+    assert.equal(op,'send')
+    sent.push([target,text])
+    if (mode === 'lost') throw Error('lost reply')
+    return {status:'accepted',receipt:{orcaSessionId:target,requestId:'req'}}
+  })
+  for (const id of 'abcde') pool.reserve(id)
+  pool.pulse()
+  let seq
+  const prompt = '--now\nexact text'
+  assert.equal(hook(path,'six',{hook_event_name:'UserPromptSubmit',turn_id:'t6',prompt},()=>[],n=>{seq=n}),false)
+  assert.ok(seq)
+  assert.ok(!JSON.stringify(run('status')).includes('exact text'))
+  if (mode === 'accept') run('interruption','resume','10')
+  assert.deepEqual(run('tick'),[])
+  if (mode === 'cancel') assert.equal(run('cancel',String(seq)),true)
+  pool.release('a')
+  if (mode === 'lost') assert.throws(()=>run('tick'), /unconfirmed/)
+  else run('tick')
+  run('tick')
+  assert.deepEqual(sent,mode==='cancel'?[]:[['orca_session_id:six',prompt]])
 })
