@@ -1,2 +1,2 @@
 # Work and status
-- [UG-005](.workspace/tickets/UG-005.md) Partial · 部分完成·可交接 · Seven-session admission and queued delivery.
+- [UG-005](.workspace/tickets/UG-005.md) In progress · 进行中·交接未就绪 · Investigate full-capacity queue admission.
