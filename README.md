@@ -2,6 +2,50 @@
 
 Usage Governor is an Orca v2 plugin, CLI and MCP server for routing work across Claude, Codex, Antigravity and Cursor subscriptions. The panel shows remaining quota and active sessions. The launcher uses those readings to choose a model and host, reserve a slot, and defer requests that would exceed policy. It also detects duplicate starts, recursive dispatches and overlapping scheduled jobs.
 
+## Five-session controller (fork, opt-in)
+
+Run from this checkout with Node 24.13+ and the local Orca CLI on PATH or in
+`ORCA_CLI_COMMAND`. This standalone companion does not change the plugin's
+default policy. Use one absolute database path on local storage outside Git,
+with a private existing parent directory. Keep its adjacent `.receipts` database.
+All cooperating launchers must use exactly this same path.
+
+```sh
+node five-cli.mjs "$DB" status
+node five-cli.mjs "$DB" reserve "$MAIN_ID"
+node five-cli.mjs "$DB" reserve "$CHILD_ID" "$MAIN_ID"
+node five-cli.mjs "$DB" release "$CHILD_ID"
+node five-cli.mjs "$DB" interruption "$CHAT_ID" "$UPDATED_AT"
+node five-cli.mjs "$DB" watch
+```
+
+- Before starting each new turn or child, require reserve to exit **0** and
+  return **true**. Use distinct stable session IDs, matching Orca's UUIDs when
+  visible. A child needs a live parent. Release after confirmed exit or confirmed
+  failure to launch. Release also cancels a queued retry. Never release an
+  uncertain launch. The controller process itself uses no model seat.
+- Feed only authorized interruption events from a trusted coordinator. Supply
+  the original chat ID and the exact numeric `updatedAt` recorded at interruption
+  from `orca agent list --environment local --json`. Never infer interruption from
+  `done`. Exclude cancellation, human approvals, quota exhaustion and completed
+  work. An interruption retires the previous seat. Events for changed chats are
+  skipped. Remove obsolete entries with release.
+- Watch runs a refill pass every five seconds. Use `tick` for one pass.
+  Eligible local chats receive a continuation message via `agent send`.
+  `agent wait` must confirm the turn ended and the chat must be idle before
+  automatic release. An ended turn is not proof of task success. Unknown or
+  missing receipts hold seats for manual reconciliation using status and
+  Orca. Check status before restarting after errors. No blind resend.
+- This is a five-seat limit for cooperating callers. Visible external activity
+  consumes capacity, including blocked or waiting agents. Native chat launches,
+  provider-side children, external changes between observation and send,
+  sleeping terminals and other hosts cannot be fenced by this CLI. It does
+  not discover historical interruptions automatically or restore terminals.
+  Installing the plugin alone does not enable this controller.
+
+Run `node --test five.test.mjs five-cli.test.mjs` for local tests with simulated
+Orca replies. No live continuation is sent by these tests.
+
 ## Install
 
 Use Orca 1.4.276 or newer with the `orca` CLI and Node.js 20 or newer on your path. There are no npm runtime dependencies. Savings reports use the system `sqlite3` executable.
