@@ -1,3 +1,4 @@
+import { discover } from './five-discover.mjs'
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -46,7 +47,7 @@ export function receipts(path) {
 
 // Serialize commands across watcher instances, including send and receipt persistence.
 // Pool uses its own transactions. A crash after claim leaves the seat held.
-export function command(pool, db, [op, raw, value], call = orca) {
+export function command(pool, db, [op, raw, value], call = orca, scan = null) {
   db.exec('BEGIN IMMEDIATE')
   try {
     const id = bare(raw)
@@ -69,11 +70,19 @@ export function command(pool, db, [op, raw, value], call = orca) {
       db.prepare('DELETE FROM five_receipts WHERE chat=?').run(chat)
       pool.release(chat)
     }
+    if (scan) {
+      const held = new Set(pool.status().active.map(row => row.id))
+      for (const [key, at] of scan(eligible)) {
+        if (!held.has(key)) pool.enqueue(key, 'auto/' + key + '/' + at)
+      }
+    }
     const sent = []
     for (let n = 0; n < 5; n++) {
       const current = snapshot(call)
+      const valid = scan?.(current.eligible)
       const chat = pool.claim(current.busy, (key, event) =>
-        current.eligible.has(key) && event === key + '/' + current.eligible.get(key))
+        current.eligible.has(key) && (event === key + '/' + current.eligible.get(key)
+          || (valid?.has(key) && event === 'auto/' + key + '/' + valid.get(key))))
       if (!chat) break
       const r = call('send', 'orca_session_id:' + chat,
         'Resume the interrupted task within its original authorization. Check existing work first. Stop if blocked or cancelled.')
@@ -89,18 +98,26 @@ export function command(pool, db, [op, raw, value], call = orca) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const [file, op, ...args] = process.argv.slice(2)
+  const scan = process.env.FIVE_ORCA_DB
+    ? eligible => discover(process.env.FIVE_ORCA_DB, eligible) : null
+  if (file === 'preview' && !op) {
+    if (!scan) throw Error('Set FIVE_ORCA_DB to the local Orca session domain database')
+    const { busy, eligible } = snapshot(orca)
+    console.log(JSON.stringify({ busy: busy.length, idleChats: eligible.size, interrupted: scan(eligible).size }))
+    process.exitCode = 0
+  } else {
   if (!file || file === ':memory:' || !op) throw Error('Expected shared database path and operation')
   const pool = new Pool(file)
   const db = receipts(file + '.receipts')
   try {
     if (op === 'watch') {
       for (;;) {
-        const sent = command(pool, db, ['tick'])
+        const sent = command(pool, db, ['tick'], orca, scan)
         if (sent.length) console.log(JSON.stringify({ sent }))
         await sleep(5000)
       }
     } else {
-      const result = command(pool, db, [op, ...args])
+      const result = command(pool, db, [op, ...args], orca, scan)
       console.log(JSON.stringify(result))
       if (result === false) process.exitCode = 2
     }
@@ -108,4 +125,5 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     db.close()
     pool.close()
   }
+}
 }

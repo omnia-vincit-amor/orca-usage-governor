@@ -40,8 +40,49 @@ node five-cli.mjs "$DB" watch
   consumes capacity, including blocked or waiting agents. Native chat launches,
   provider-side children, external changes between observation and send,
   sleeping terminals and other hosts cannot be fenced by this CLI. It does
-  not discover historical interruptions automatically or restore terminals.
-  Installing the plugin alone does not enable this controller.
+  not restore terminals. Installing the plugin alone does not enable this controller.
+
+### Codex native admission (opt-in)
+
+Generate a [Codex hook configuration](https://learn.chatgpt.com/docs/hooks)
+with `node five-hooks.mjs "$DB" config`. Review and merge the six event lists
+into the trusted project's `.codex/hooks.json` or the Orca-specific Codex
+home's `hooks.json`. Preserve existing hooks. Review trust in Codex, restart the
+provider and verify the hooks are enabled for each target. Use a stable checkout.
+The Windows generator uses PowerShell UTF-16LE EncodedCommand to quote local
+paths and preserve exit code 2. Decode its final token for inspection with
+`[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($token))`.
+Hook inputs come from stdin. The adapter requires ORCA_AGENT_SESSION_ID
+and a complete local CLI inventory for admission. Avoid installing in a shared
+Codex home used outside Orca. Missing identity blocks supported prompt starts.
+
+UserPromptSubmit reuses the Orca chat seat, including a watcher reservation.
+PreToolUse reserves a pending child before spawn_agent. SubagentStart consumes
+one pending reservation for that root, since it lacks the original tool-call ID.
+Followup and resume targets must use the exact provider agent ID. Concurrent
+calls in the same tree may exchange parent attribution. Stop, SubagentStop
+and Interrupt release only matching turns. An interrupt never queues a retry.
+Check `status` for stranded seats after failed spawns or missing lifecycle events.
+Release only after independently verifying inactivity.
+
+This covers synchronous hooks the provider actually invokes. SubagentStart
+cannot veto a launch. Tool aliases, special followup paths, other providers,
+disabled hooks, timeouts and other stop hooks that continue a turn can bypass
+accounting. Start with idle sessions and no conflicting stop hooks. A shared
+database cannot fence uninstrumented processes. The native event sequences
+are simulated in `node --test five-hooks.test.mjs`. Live provider coverage
+has not been certified.
+
+### Discover interrupted chats
+
+For authorized local work only, set `FIVE_ORCA_DB` to Orca's local
+`agent-session-domain.db`. Run `node five-cli.mjs preview` for read-only counts.
+With this variable set, tick and watch also scan the session metadata before
+refilling. Enable only if all matching local chats are authorized for resumption.
+The private schema can change. Discovery requires explicit interruption evidence
+in both the settled last turn and latest root journal entry, plus matching
+idle chat identity and activity timestamp. Cancellation, ambiguous interruptions
+and failures do not qualify. No live positive recovery has been verified.
 
 Run `node --test five.test.mjs five-cli.test.mjs` for local tests with simulated
 Orca replies. No live continuation is sent by these tests.
